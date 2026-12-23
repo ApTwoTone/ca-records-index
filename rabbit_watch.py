@@ -3,8 +3,9 @@
 
 GET /losangeles once for its "Database current to" date, then POST /lasearch once per number, no retry
 (la_county_index.fetch with RETRIES 0). A wall or an answer that is neither a row nor "no documents" stops the look
-there: a network error is "error" (the Spark counts it as a failed look), any other answer is "wall" (the Spark
-stops). So is a search form whose fields are not the ones la_county_index.fetch posts (Kai 10-28). Prints JSON:
+there: a network error is "error" (the Spark counts it as a failed look), so is a plain http 5xx on
+the Spark's side, and any other answer is "wall" (the Spark stops).
+So is a search form whose fields are not the ones la_county_index.fetch posts (Kai 10-28). Prints JSON:
 banner, status, wall, error, docs (doc_no, ok, county_type, record_date, reason), requests.
 """
 import json
@@ -14,7 +15,7 @@ import sys
 import la_county_index as idx
 
 WALLS = ("too many searches", "please wait a moment", "unusual activity", "unusual traffic", "access denied",
-         "you have been blocked")
+         "you have been blocked", "just a moment")
 # The fields of /losangeles's #la_search form, the ones la_county_index.fetch posts to /lasearch.
 FORM = {"ain", "beg_dt", "company", "doc_no", "end_dt", "first_name", "g-recaptcha-response", "last_name", "page", "signer"}
 
@@ -41,8 +42,9 @@ def look(docs: list[str]) -> dict:
     out["status"], text = page.status_code, page.text
     if m := re.search(r"Database current to\s*<strong>\s*(\d{4}-\d{2}-\d{2})\s*</strong>", text, re.I):
         out["banner"] = m[1]
-    if page.status_code != 200 or any(w in text.lower() for w in WALLS):
-        out["wall"] = f"/losangeles: http {page.status_code}"
+    said = next((f" ({w})" for w in WALLS if w in text.lower()), "")
+    if page.status_code != 200 or said:
+        out["wall"] = f"/losangeles: http {page.status_code}{said}"
         return out
     if changed := form_change(text):
         out["wall"] = f"/losangeles: {changed}"
